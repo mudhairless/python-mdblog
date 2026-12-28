@@ -1,5 +1,4 @@
 #!/bin/env python
-import string
 import time
 import os
 import random
@@ -32,8 +31,8 @@ def writeIpsum(f):
 def genArticles(n):
     count = 0
     while count < n:
-        afile = string.replace('articles/article{n}.md','{n}',str(count))
-        with open(afile,'wb') as fp:
+        afile = 'articles/article{n}.md'.replace('{n}',str(count))
+        with open(afile,'w',encoding='utf-8') as fp:
             writeIpsum(fp)
         filedate = datetime.datetime(random.randrange(2000,2012),random.randrange(1,12),random.randrange(1,28),random.randrange(1,24),random.randrange(1,60),random.randrange(1,60))
         fdts = time.mktime(filedate.timetuple())
