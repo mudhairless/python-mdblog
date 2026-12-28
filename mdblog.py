@@ -22,11 +22,10 @@ import sys
 import logging
 import markdown as md
 import os
-import string
 import datetime as dt
 import json
-import urllib
 import re
+import urllib.parse
 import uuid
 
 log = logging.getLogger('mdblog')
@@ -110,10 +109,10 @@ class Article:
         if f not in gartids:
             gartids[f] = str(uuid.uuid4())
         self.finfo = {'filename': f,'ctime': statr.st_atime,'mtime': statr.st_mtime }
-        with open(f,'rb') as fh:
-            self.finfo['title'] = string.strip(fh.readline())
-            articlelinks[f] = urllib.quote(self.finfo['title']) + ".html"
-            self.finfo['tags'] = map(string.strip,fh.readline().split(','))
+        with open(f,'r',encoding='utf-8') as fh:
+            self.finfo['title'] = fh.readline().strip()
+            articlelinks[f] = urllib.parse.quote(self.finfo['title']) + ".html"
+            self.finfo['tags'] = [t.strip() for t in fh.readline().split(',')]
             self.addGlobalTags()
             self.content = fh.read()
 
@@ -125,18 +124,18 @@ class Article:
             cmtime = dt.datetime.fromtimestamp(cstat.st_mtime)
             mtime = dt.datetime.fromtimestamp(self.finfo['mtime'])
             if mtime > cmtime:
-                with open('cache/' + f + '.html','wb') as ch:
+                with open('cache/' + f + '.html','w',encoding='utf-8') as ch:
                     self.content = md.markdown(self.content)
                     ch.write(self.content)
                     log.info('updating cache for file: ' + f)
             else:
-                with open('cache/' + f + '.html','rb') as ch:
+                with open('cache/' + f + '.html','r',encoding='utf-8') as ch:
                     self.content = ch.read()
         else:
             self.content = md.markdown(self.content)
             if os.path.exists('cache') == False:
                 os.mkdir('cache')
-            with open('cache/' + f + '.html','wb') as ch:
+            with open('cache/' + f + '.html','w',encoding='utf-8') as ch:
                 ch.write(self.content)
                 log.info('creating cache for file: ' + f)
 
@@ -164,16 +163,16 @@ def expandMacros(text):
     tempx = text
     for m in gconfig['macros']:
         e = gconfig['macros'][m]
-        tempx = string.replace(tempx,'{'+m+'}',e)
+        tempx = tempx.replace('{'+m+'}',e)
 
-    for lx in re.finditer('\{link:(?P<file>.*\.md)\}',tempx):
-        lx_file = string.strip(lx.groups()[0]).encode('utf-8')
+    for lx in re.finditer(r'\{link:(?P<file>.*\.md)\}',tempx):
+        lx_file = lx.groups()[0].strip()
         lx_repl = lx.group(0)
-        lx_html = '<a href="'+string.strip(articlelinks[lx_file])+'">'+garticles[lx_file].title()+'</a>'
-        tempx = string.replace(tempx,lx_repl,lx_html)
+        lx_html = '<a href="'+articlelinks[lx_file].strip()+'">'+garticles[lx_file].title()+'</a>'
+        tempx = tempx.replace(lx_repl,lx_html)
 
-    if re.search('\{*?\}',tempx) != None:
-        if re.search('$$debug',tempx) != None:
+    if re.search(r'\{*?\}',tempx) is not None:
+        if re.search(r'$$debug',tempx) is not None:
             print(tempx)
         tempx = expandMacros(tempx)
 
@@ -192,7 +191,7 @@ def getArticles():
     global garticles
 
     os.chdir('articles')
-    flist = filter(filterFiles, os.listdir(os.curdir))
+    flist = list(filter(filterFiles, os.listdir(os.curdir)))
     for f in flist:
         garticles[f] = Article()
         garticles[f].create(f)
@@ -212,11 +211,11 @@ def processTags(art):
     return ret
 
 def prepareArticle(tout,art):
-    xout = string.replace(tout,'{title}',art.title())
-    xout = string.replace(xout,'{date}',dt.datetime.fromtimestamp(art.modifiedTime()).strftime(gconfig['date-format']))
-    xout = string.replace(xout,'{tags}',processTags(art))
+    xout = tout.replace('{title}',art.title())
+    xout = xout.replace('{date}',dt.datetime.fromtimestamp(art.modifiedTime()).strftime(gconfig['date-format']))
+    xout = xout.replace('{tags}',processTags(art))
     #content replacement occurs last
-    return string.replace(xout,'{article}',art.content)
+    return xout.replace('{article}',art.content)
 
 def writeTags():
     output = ''
@@ -228,27 +227,26 @@ def writeTags():
     listend = gtemplate['taglist']['list-footer']
     endsection = gtemplate['taglist']['section-end']
 
-    sorted_gtags = gtags.keys()
-    sorted_gtags.sort()
+    sorted_gtags = sorted(gtags.keys())
 
     for t in sorted_gtags:
-        tanchor = string.replace(anchor,'{tag}',t)
+        tanchor = anchor.replace('{tag}',t)
         listout = listout + tanchor + liststart
         for f in gtags[t]:
-            tlistitem = string.replace(listitem,'{link}',articlelinks[f])
-            tlistitem = string.replace(tlistitem,'{link-title}',garticles[f].title())
+            tlistitem = listitem.replace('{link}',articlelinks[f])
+            tlistitem = tlistitem.replace('{link-title}',garticles[f].title())
             listout = listout + tlistitem
         listout = listout + listend
         listout = listout + endsection
-    output = string.replace(base,'{title}','Tag List')
-    output = string.replace(output,'{body}',listout)
-    output = string.replace(output,'{posted-date}','')
+    output = base.replace('{title}','Tag List')
+    output = output.replace('{body}',listout)
+    output = output.replace('{posted-date}','')
     output = expandMacros(output)
-    with open('out/'+gconfig['pages']['tags'],'wb') as wh:
+    with open('out/'+gconfig['pages']['tags'],'w',encoding='utf-8') as wh:
         wh.write(output)
 
 def archiveList(l):
-    al = l
+    al = list(l)
     al.sort(key= lambda c : c.finfo['ctime'])
     al.reverse()
     dlist = dict()
@@ -256,57 +254,56 @@ def archiveList(l):
         d = dt.datetime.fromtimestamp(i.createdTime())
         dyear = str(d.year)
         dmon = d.strftime("%B")
-        if dlist.has_key(dyear) == False:
+        if dyear not in dlist:
             dlist[dyear] = dict()
-        if dlist[dyear].has_key(dmon) == False:
+        if dmon not in dlist[dyear]:
             dlist[dyear][dmon] = []
         dlist[dyear][dmon].append(i)
     return dlist
 
 def makeArchive():
     al = archiveList(garticles.values())
-    out = string.replace(gtemplate['taglist']['base'],'{title}','Archive')
+    out = gtemplate['taglist']['base'].replace('{title}','Archive')
     body = ''
-    al_keys = al.keys()
-    al_keys.sort()
+    al_keys = sorted(al.keys())
     al_keys.reverse()
     months = ['January','February','March','April','May','June','July','August','September','October','November','December']
     months.reverse()
     for y in al_keys:
-        body = body + string.replace(gtemplate['taglist']['section-start'],'{tag}',str(y))
+        body = body + gtemplate['taglist']['section-start'].replace('{tag}',str(y))
         for m in months:
-            if al[y].has_key(m):
-                body = body + string.replace(gtemplate['taglist']['section-start'],'{tag}',str(m))
+            if m in al[y]:
+                body = body + gtemplate['taglist']['section-start'].replace('{tag}',str(m))
                 body = body + gtemplate['taglist']['list-header']
                 for i in al[y][m]:
                     ida = dt.datetime.fromtimestamp(i.createdTime())
-                    xbody = string.replace(gtemplate['taglist']['list-item'],'{link}',articlelinks[i.finfo['filename']])
-                    body = body + string.replace(xbody,'{link-title}',i.title())
-                    body = string.replace(body,'{posted-date}',ida.strftime(gconfig['date-format']))
+                    xbody = gtemplate['taglist']['list-item'].replace('{link}',articlelinks[i.finfo['filename']])
+                    body = body + xbody.replace('{link-title}',i.title())
+                    body = body.replace('{posted-date}',ida.strftime(gconfig['date-format']))
                 body = body + gtemplate['taglist']['list-footer']
         body = body + gtemplate['taglist']['section-end']
-    out = string.replace(out,'{body}',body)
+    out = out.replace('{body}',body)
     out = expandMacros(out)
-    with open('out/'+gconfig['pages']['archive'],'wb') as fh:
+    with open('out/'+gconfig['pages']['archive'],'w',encoding='utf-8') as fh:
         fh.write(out)
 
 def loadDefaults():
     global gconfig
-    if gconfig.has_key("pages"):
-        if gconfig['pages'].has_key('tags'):
+    if "pages" in gconfig:
+        if 'tags' in gconfig['pages']:
             pass
         else:
             gconfig['pages']['tags'] = 'categories.html'
-        if gconfig['pages'].has_key(''):
+        if '' in gconfig['pages']:
             pass
         else:
             gconfig['pages']['archive'] = 'archive.html'
-        if gconfig['pages'].has_key('about'):
-            if gconfig['pages']['about'].has_key('output'):
+        if 'about' in gconfig['pages']:
+            if 'output' in gconfig['pages']['about']:
                 pass
             else:
                 gconfig['pages']['about']['output'] = 'about.html'
-            if gconfig['pages']['about'].has_key('input'):
+            if 'input' in gconfig['pages']['about']:
                 pass
             else:
                 gconfig['pages']['about']['input'] = 'about.md'
@@ -319,10 +316,10 @@ def loadDefaults():
         loadDefaults()
 
     d = dt.datetime.now()
-    if gconfig.has_key('macros'):
+    if 'macros' in gconfig:
         gconfig['macros']['year'] = d.strftime('%Y')
         gconfig['macros']['build-time'] = d.strftime(gconfig['date-format'])
-        if gconfig.has_key('link-name-about') & gconfig['link-name-about'] == True:
+        if 'link-name-about' in gconfig and gconfig['link-name-about'] == True:
             gconfig['macros']['author'] = '<a href="'+gconfig['pages']['about']['output']+'">'+gconfig['author']+'</a>'
         else:
             gconfig['macros']['author'] = gconfig['author']
@@ -335,24 +332,24 @@ def loadDefaults():
         gconfig['macros']['page-archive'] = gconfig['pages']['archive']
     else:
         gconfig['macros'] = dict()
-        if gtemplate.has_key('macros'):
+        if 'macros' in gtemplate:
             gconfig['macros'].update(gtemplate['macros'])
         loadDefaults()
 
 def genAboutPage():
     page_content = ""
-    with open(gconfig['pages']['about']['input'],'rb') as fp:
+    with open(gconfig['pages']['about']['input'],'r',encoding='utf-8') as fp:
         page_content = md.markdown(fp.read())
-    xout = string.replace(gtemplate['article'],'{article}',page_content)
-    xout = string.replace(xout,'{title}','About ' + gconfig['author'])
-    xout = string.replace(xout,'{date}',dt.datetime.now().strftime(gconfig['date-format']))
-    xout = string.replace(xout,'{tags}','<em>About Page</em>')
+    xout = gtemplate['article'].replace('{article}',page_content)
+    xout = xout.replace('{title}','About ' + gconfig['author'])
+    xout = xout.replace('{date}',dt.datetime.now().strftime(gconfig['date-format']))
+    xout = xout.replace('{tags}','<em>About Page</em>')
     gconfig['macros']['page-id'] = 'About Page'
-    gconfig['macros']['permalink'] = string.replace(gconfig['base-url'] + '/' + gconfig['pages']['about']['output'],' ','%20')
+    gconfig['macros']['permalink'] = (gconfig['base-url'] + '/' + gconfig['pages']['about']['output']).replace(' ','%20')
     xout = expandMacros(xout)
     gconfig['macros']['page-id'] = ''
     gconfig['macros']['permalink'] = ''
-    with open('out/'+gconfig['pages']['about']['output'],'wb') as fp:
+    with open('out/'+gconfig['pages']['about']['output'],'w',encoding='utf-8') as fp:
         fp.write(xout)
 
 def buildTeaser(t):
@@ -367,7 +364,7 @@ def buildTeaser(t):
     while count <= pc:
         out = out + l[count] + '</p>'
         count = count + 1
-    return string.replace(out,'</p></p>','</p>')
+    return out.replace('</p></p>','</p>')
 
 def genIndexPage():
     index_list = []
@@ -395,18 +392,18 @@ def genIndexPage():
         post_teaser = buildTeaser(a.content)
         list_out = list_out + gtemplate['index']['list-item']
         list_out = list_out + gtemplate['index']['list-footer']
-        list_out = string.replace(list_out,'{link}',post_link)
-        list_out = string.replace(list_out,'{post-title}',post_title)
-        list_out = string.replace(list_out,'{post-teaser}',post_teaser)
+        list_out = list_out.replace('{link}',post_link)
+        list_out = list_out.replace('{post-title}',post_title)
+        list_out = list_out.replace('{post-teaser}',post_teaser)
         if ccount == gconfig['index-count']-1 or count == (tcount-1):
             ccount = 0
             if pcount == 0:
                 fname = 'out/index.html'
             else:
-                fname = string.replace('out/index{n}.html','{n}',str(pcount))
-            fout = string.replace(out,'{body}',list_out + genIndexLinks(pcount,tcount))
+                fname = 'out/index{n}.html'.replace('{n}',str(pcount))
+            fout = out.replace('{body}',list_out + genIndexLinks(pcount,tcount))
             fout = expandMacros(fout)
-            with open(fname,'wb') as fp:
+            with open(fname,'w',encoding='utf-8') as fp:
                 fp.write(fout)
             pcount = pcount + 1
             list_out = ''
@@ -414,7 +411,7 @@ def genIndexPage():
         ccount = ccount + 1
 
 def genIndexLinks(pcount,tcount):
-    maxp = tcount / (gconfig['index-count']-1)
+    maxp = tcount // (gconfig['index-count']-1)
     wrapper = gtemplate['index']['links']['wrapper']
     if pcount == 0:
         nlinkr = '#'
@@ -424,19 +421,19 @@ def genIndexLinks(pcount,tcount):
         else:
             nlinkr = 'index' + str(pcount-1)+'.html'
 
-    nlink = string.replace(gtemplate['index']['links']['next-page'],'{link}',nlinkr)
+    nlink = gtemplate['index']['links']['next-page'].replace('{link}',nlinkr)
 
     if pcount == (maxp-1):
         plinkr = '#'
     else:
         plinkr = 'index' + str(pcount+1)+'.html'
 
-    plink = string.replace(gtemplate['index']['links']['prev-page'],'{link}',plinkr)
+    plink = gtemplate['index']['links']['prev-page'].replace('{link}',plinkr)
 
-    archive = string.replace(gtemplate['index']['links']['archive'],'{link}',gconfig['pages']['archive'])
-    out = string.replace(wrapper,'{next-page}',nlink)
-    fout = string.replace(out,'{prev-page}',plink)
-    ret = string.replace(fout,'{archive}',archive)
+    archive = gtemplate['index']['links']['archive'].replace('{link}',gconfig['pages']['archive'])
+    out = wrapper.replace('{next-page}',nlink)
+    fout = out.replace('{prev-page}',plink)
+    ret = fout.replace('{archive}',archive)
 
     return ret
 
@@ -446,23 +443,23 @@ def main():
     global gartids
 
     try:
-        with open('config.json','rb') as fp:
+        with open('config.json','r',encoding='utf-8') as fp:
             gconfig = json.load(fp)
     except IOError:
         print('Configuration not found, generating default configuration.')
-        with open('config.json','wb') as fh:
+        with open('config.json','w',encoding='utf-8') as fh:
             fh.write(default_config_file)
-        with open('basic.json','wb') as fe:
+        with open('basic.json','w',encoding='utf-8') as fe:
             fe.write(default_template_file)
-        with open('about.md','wb') as fa:
+        with open('about.md','w',encoding='utf-8') as fa:
             fa.write(default_about_file)
-        exit()
+        sys.exit(0)
 
-    with open(gconfig['template']+'.json','rb') as fp:
+    with open(gconfig['template']+'.json','r',encoding='utf-8') as fp:
         gtemplate = json.load(fp)
 
     try:
-        with open('index.json','rb') as fp:
+        with open('index.json','r',encoding='utf-8') as fp:
             gartids = json.load(fp)
     except IOError:
         pass
@@ -474,11 +471,11 @@ def main():
     for f in c:
         art = c[f]
         gconfig['macros']['page-id'] = gartids[art.finfo['filename']]
-        gconfig['macros']['permalink'] = string.replace(gconfig['base-url'] + '/' + articlelinks[f],' ','%20')
+        gconfig['macros']['permalink'] = (gconfig['base-url'] + '/' + articlelinks[f]).replace(' ','%20')
         out = expandMacros(prepareArticle(gtemplate['article'],art))
         gconfig['macros']['page-id'] = ''
         gconfig['macros']['permalink'] = ''
-        with open('out/'+urllib.unquote(articlelinks[f]),'wb') as fh:
+        with open('out/'+urllib.parse.unquote(articlelinks[f]),'w',encoding='utf-8') as fh:
             fh.write(out)
     writeTags()
     makeArchive()
@@ -487,7 +484,7 @@ def main():
     writeAinfo()
 
 def writeAinfo():
-    with open('index.json','wb') as fp:
+    with open('index.json','w',encoding='utf-8') as fp:
         json.dump(gartids,fp)
 
 
@@ -500,6 +497,6 @@ if __name__ == '__main__':
         main()
         end_time = dt.datetime.now().strftime('%c')
         log.info('Run ended @ ' + end_time + ' Total: ' + str(len(garticles)) + ' entries.')
-    except:
+    except Exception:
         print('An error has occurred, check "mdblog.log" for details!')
         log.exception('Unhandled Exception caught, traceback follows.')
